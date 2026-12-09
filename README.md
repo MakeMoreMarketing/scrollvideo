@@ -49,10 +49,11 @@ Playwright's own browser download is skipped, because the skill uses your regula
 The script also works without Claude:
 
 ```
-node scripts/scrollvideo.js <url> <out.mp4> [width=1920] [height=1080] [seed=7] [--back]
+node scripts/scrollvideo.js <url> <out.mp4> [width=1920] [height=1080] [seed=7] [--back] [--tablet]
 ```
 
-- For a vertical video (Reels, Stories, TikTok), use a width of 1080 and a height of 1920.
+- For a vertical video (Reels, Stories, TikTok), use a width of 1080 and a height of 1920. Any portrait size emulates a phone, so you get the site's real mobile layout.
+- `--tablet` emulates a tablet instead (820 px wide in portrait, 1180 px in landscape), for example at 1536×2048 or 2048×1536.
 - `--back` adds one small scroll back up halfway through the page.
 - The seed changes the rhythm of the pauses and flicks. The same seed always gives the same video.
 

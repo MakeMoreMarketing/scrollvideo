@@ -19,10 +19,10 @@ If it reports that Homebrew is missing, do not try to install Homebrew yourself,
 
 ## Workflow
 
-1. **Ask for what is missing**: the URL(s) and the output folder. Without a folder, use `~/Downloads`. The default size is 1920×1080. Use 1080×1920 for Reels, Stories or TikTok.
+1. **Ask for what is missing**: the URL(s) and the output folder. Without a folder, use `~/Downloads`. The default size is 1920×1080. Use 1080×1920 for Reels, Stories or TikTok. A portrait size automatically emulates a phone (390 px wide viewport, touch, mobile user agent), so the site shows its real mobile layout, sharply scaled up to the output size. For a tablet version, add `--tablet` (for example 1536×2048 portrait or 2048×1536 landscape): it emulates a tablet at 820 px (portrait) or 1180 px (landscape) wide. Without `--tablet`, a portrait size always gives the phone layout and a landscape size the desktop layout.
 2. **Record** each site:
    ```
-   node "<skill dir>/scripts/scrollvideo.js" <url> "<folder>/<name>-scroll.mp4" [width] [height] [seed] [--back]
+   node "<skill dir>/scripts/scrollvideo.js" <url> "<folder>/<name>-scroll.mp4" [width] [height] [seed] [--back] [--tablet]
    ```
    Add `--back` only when asked: it scrolls back up once halfway, as if re-checking something.
    Name each file after its domain, without www and TLD: `https://www.example.com` becomes `example-scroll.mp4`. One site takes 1 to 2 minutes. For a list, run the sites one after another as a background task, not in parallel. Do not wrap the command in `timeout`, because that command does not exist on macOS.

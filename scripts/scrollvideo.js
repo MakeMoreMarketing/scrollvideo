@@ -1,6 +1,6 @@
 // Records an MP4 of a web page being scrolled like a human would: short flicks with momentum,
 // and short pauses at headings. Optionally one small scroll back up halfway (--back).
-// Usage: node scrollvideo.js <url> <out.mp4> [width=1920] [height=1080] [seed=7] [--back]
+// Usage: node scrollvideo.js <url> <out.mp4> [width=1920] [height=1080] [seed=7] [--back] [--tablet]
 const { spawn, spawnSync } = require('child_process');
 const SETUP = process.platform === 'win32' ? 'scripts\\setup.ps1' : 'scripts/setup.sh';
 let chromium;
@@ -8,9 +8,9 @@ try { ({ chromium } = require('playwright')); }
 catch { console.error(`Playwright is not installed. Run ${SETUP} in the skill folder first.`); process.exit(2); }
 if (spawnSync('ffmpeg', ['-version']).error) { console.error(`ffmpeg is not installed. Run ${SETUP} in the skill folder first.`); process.exit(2); }
 
-const args = process.argv.slice(2), BACK = args.includes('--back');
+const args = process.argv.slice(2), BACK = args.includes('--back'), TABLET = args.includes('--tablet');
 const [url, out, W = 1920, H = 1080, SEED = 7] = args.filter(a => !a.startsWith('--'));
-if (!url || !out) { console.error('Usage: node scrollvideo.js <url> <out.mp4> [width] [height] [seed] [--back]'); process.exit(1); }
+if (!url || !out) { console.error('Usage: node scrollvideo.js <url> <out.mp4> [width] [height] [seed] [--back] [--tablet]'); process.exit(1); }
 const FPS = 30;
 let s = +SEED; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
 const r = (a, b) => a + rnd() * (b - a);
@@ -26,6 +26,15 @@ const HIDE = `[id*=leadinfo i],[class*=leadinfo i],iframe[src*=leadinfo],#hubspo
   #chat-widget-container,[class*=crisp-client],#CookiebotWidget,.cky-btn-revisit-wrapper,#cmplz-manage-consent,.cmplz-manage-consent
   {display:none!important;visibility:hidden!important}`;
 
+// Device emulation, so the site shows its real layout for that device:
+// --tablet: tablet viewport (820 px wide portrait, 1180 px landscape), touch, tablet user agent
+// portrait output without --tablet: phone (390 px wide viewport), touch, mobile user agent
+// otherwise: desktop at the output size. The render is scaled up to the output size.
+const MOBILE = !TABLET && +H > +W;
+const CSS_W = TABLET ? (+W >= +H ? 1180 : 820) : MOBILE ? 390 : +W;
+const VW = CSS_W, VH = Math.round(CSS_W * H / W), DPR = +W / VW;
+const TOUCH = MOBILE || TABLET;
+const k = VH / 1080; // scroll distances scale with the viewport height
 const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 10.0; Win64; x64' }[process.platform] || 'X11; Linux x86_64';
 
 (async () => {
@@ -33,10 +42,14 @@ const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 
   const browser = await chromium.launch({ channel: 'chrome' });
   const major = (await browser.version()).split('.')[0];
   const page = await browser.newPage({
-    viewport: { width: +W, height: +H }, deviceScaleFactor: 1,
+    viewport: { width: VW, height: VH }, deviceScaleFactor: DPR, isMobile: TOUCH, hasTouch: TOUCH,
     locale: Intl.DateTimeFormat().resolvedOptions().locale,
     // A normal user agent: some video hosts block embeds for "HeadlessChrome"
-    userAgent: `Mozilla/5.0 (${UA_OS}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`,
+    userAgent: MOBILE
+      ? `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Mobile Safari/537.36`
+      : TABLET
+      ? `Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
+      : `Mozilla/5.0 (${UA_OS}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`,
   });
   await page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => undefined }));
   // Controllable page clock (Date, timers, requestAnimationFrame). Runs normally until recording starts.
@@ -92,8 +105,8 @@ const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 
   // Reading stops: put headings at ~25% from the top of the screen
   const heads = await page.evaluate(() => [...document.querySelectorAll('h2,h3')]
     .filter(e => e.offsetHeight > 0).map(e => e.getBoundingClientRect().top + scrollY));
-  const stops = [...new Set(heads.map(y => Math.round(Math.min(max, Math.max(0, y - +H * 0.25)))))]
-    .sort((a, b) => a - b).filter((y, i, a) => i === 0 || y - a[i - 1] > +H * 0.45);
+  const stops = [...new Set(heads.map(y => Math.round(Math.min(max, Math.max(0, y - VH * 0.25)))))]
+    .sort((a, b) => a - b).filter((y, i, a) => i === 0 || y - a[i - 1] > VH * 0.45);
   if (!stops.length || stops.at(-1) < max) stops.push(max);
 
   // Build the timeline: one scroll position per frame
@@ -101,7 +114,7 @@ const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 
   let y = 0;
   const hold = sec => { for (let i = 0; i < Math.round(sec * FPS); i++) frames.push(y); };
   const flick = d => { // quick but soft start, then a long momentum tail that glides to a stop (like a trackpad)
-    const T = r(0.95, 1.25) + Math.abs(d) / 1800, n = Math.round(T * FPS), y0 = y;
+    const T = r(0.95, 1.25) + Math.abs(d) / (1800 * k), n = Math.round(T * FPS), y0 = y;
     for (let i = 1; i <= n; i++) {
       const t = i / n;
       frames.push(Math.round(y0 + d * (1 - Math.pow(1 - Math.pow(t, 1.35), 5))));
@@ -114,13 +127,13 @@ const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 
   for (const target of stops) {
     while (Math.abs(target - y) > 4) {
       const left = target - y;
-      const step = Math.abs(left) < 950 ? left : Math.sign(left) * r(450, 850);
+      const step = Math.abs(left) < 950 * k ? left : Math.sign(left) * r(450, 850) * k;
       flick(Math.round(step));
       if (y !== target) hold(r(0.03, 0.15));
     }
     hold(target === max ? 2.0 : r(0.45, 1.1)); // read
     if (!backDone && y > max * 0.45) { // scroll back once to re-check something
-      flick(-Math.round(r(220, 340))); hold(r(0.5, 0.8));
+      flick(-Math.round(r(220, 340) * k)); hold(r(0.5, 0.8));
       flick(Math.min(max, stops.find(v => v > y) ?? max) - y); hold(r(0.3, 0.6));
       backDone = true;
     }
@@ -128,7 +141,7 @@ const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 
   console.log(`timeline: ${(frames.length / FPS).toFixed(1)} s, ${stops.length} reading stops`);
 
   // Capture frame by frame and pipe to ffmpeg: smooth output regardless of machine speed
-  const ff = spawn('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
+  const ff = spawn('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${W}:${H}:flags=lanczos`,
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-preset', 'slow', '-movflags', '+faststart', out],
     { stdio: ['pipe', 'ignore', 'inherit'] });
   // Capture every frame, also while the page holds still, so animations keep playing.
