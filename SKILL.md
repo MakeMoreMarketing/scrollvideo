@@ -9,11 +9,13 @@ Opens a web page in the regular Google Chrome (headless, through Playwright), sc
 
 ## Requirements
 
-- Google Chrome, Node.js and ffmpeg.
-- Playwright in `scripts/node_modules`. If that folder is missing, run this in `scripts/`:
-  `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install`
-  Playwright's own Chromium download is not needed. The script uses `channel: 'chrome'`.
-- Setting up from scratch: see `README.md`.
+Google Chrome, Node.js, ffmpeg and Playwright (in `scripts/node_modules`). Playwright's own Chromium download is not needed, because the script uses `channel: 'chrome'`.
+
+**Before the first recording, check the setup.** If `scripts/node_modules/playwright` is missing, or the script exits with "is not installed", run the setup script from the skill folder. It only installs what is missing and is safe to run again:
+- macOS / Linux: `bash scripts/setup.sh`
+- Windows: `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`
+
+If it reports that Homebrew is missing, do not try to install Homebrew yourself, because it needs the user's computer password. Show the user the command the setup prints, ask them to run it in their own terminal, and run the setup again afterwards.
 
 ## Workflow
 

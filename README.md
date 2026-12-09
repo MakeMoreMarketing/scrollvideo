@@ -20,39 +20,29 @@ Claude then records each site, checks every video for leftover popups or broken 
 
 ## Installation
 
-You need Google Chrome, Node.js, ffmpeg and Claude Code.
+You need [Google Chrome](https://www.google.com/chrome/) and [Claude Code](https://claude.com/claude-code). Run one command, and the installer adds the skill to `~/.claude/skills/scrollvideo`. It then checks for Node.js, ffmpeg and Playwright and installs whatever is missing.
 
-**macOS**
-
-1. Install [Google Chrome](https://www.google.com/chrome/).
-2. Install Claude Code:
-   ```
-   curl -fsSL https://claude.ai/install.sh | bash
-   ```
-3. Install [Homebrew](https://brew.sh) if you don't have it, then run:
-   ```
-   brew install node ffmpeg
-   ```
-
-**Windows**
-
-1. Install Google Chrome and Claude Code.
-2. Run:
-   ```
-   winget install OpenJS.NodeJS Gyan.FFmpeg
-   ```
-
-**Add the skill**
-
-Clone the repo into your skills folder and install Playwright. You don't need Playwright's own browser download, because the skill uses your regular Chrome.
+**macOS / Linux**
 
 ```
-git clone https://github.com/MakeMoreMarketing/scrollvideo ~/.claude/skills/scrollvideo
-cd ~/.claude/skills/scrollvideo/scripts
-PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install
+curl -fsSL https://raw.githubusercontent.com/MakeMoreMarketing/scrollvideo/main/install.sh | bash
 ```
 
-To use the skill in one project only, clone it into that project's `.claude/skills/` folder instead.
+On macOS the installer uses [Homebrew](https://brew.sh) for Node.js and ffmpeg. If you don't have Homebrew yet, the installer shows the command to install it. That step asks for your computer password, so you run it yourself and then run the installer again.
+
+**Windows (PowerShell)**
+
+```
+irm https://raw.githubusercontent.com/MakeMoreMarketing/scrollvideo/main/install.ps1 | iex
+```
+
+This uses winget for Node.js and ffmpeg.
+
+**Already installed?** Run the same command again to update the skill. The check only installs what is missing.
+
+**Installed with `git clone` instead?** That works too. The skill checks its setup when you first use it and asks Claude to run `scripts/setup.sh` (or `scripts\setup.ps1` on Windows) if anything is missing. To use the skill in a single project, clone it into that project's `.claude/skills/` folder.
+
+Playwright's own browser download is skipped, because the skill uses your regular Chrome.
 
 ## Running the script directly
 

@@ -1,8 +1,12 @@
 // Records an MP4 of a web page being scrolled like a human would: short flicks with momentum,
 // and short pauses at headings. Optionally one small scroll back up halfway (--back).
 // Usage: node scrollvideo.js <url> <out.mp4> [width=1920] [height=1080] [seed=7] [--back]
-const { chromium } = require('playwright');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
+const SETUP = process.platform === 'win32' ? 'scripts\\setup.ps1' : 'scripts/setup.sh';
+let chromium;
+try { ({ chromium } = require('playwright')); }
+catch { console.error(`Playwright is not installed. Run ${SETUP} in the skill folder first.`); process.exit(2); }
+if (spawnSync('ffmpeg', ['-version']).error) { console.error(`ffmpeg is not installed. Run ${SETUP} in the skill folder first.`); process.exit(2); }
 
 const args = process.argv.slice(2), BACK = args.includes('--back');
 const [url, out, W = 1920, H = 1080, SEED = 7] = args.filter(a => !a.startsWith('--'));
