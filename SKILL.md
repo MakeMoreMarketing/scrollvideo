@@ -1,6 +1,6 @@
 ---
 name: scrollvideo
-description: Records an MP4 of an existing web page being scrolled like a human would (flicks with momentum, pauses at headings, one small scroll back). Works for one site or a whole list and removes cookie banners, chat widgets and popups. Use for "scroll video", "scrolling website video", "screen recording of a website", "video scrolling through the site", "website showcase video", "scrollvideo", "video door de site scrollen".
+description: Records an MP4 of an existing web page being scrolled like a human would (flicks with momentum, short pauses at headings, optionally one small scroll back). Works for one site or a whole list and removes cookie banners, chat widgets and popups. Use for "scroll video", "scrolling website video", "screen recording of a website", "video scrolling through the site", "website showcase video", "scrollvideo", "video door de site scrollen".
 ---
 
 # Scrollvideo
@@ -20,8 +20,9 @@ Opens a web page in the regular Google Chrome (headless, through Playwright), sc
 1. **Ask for what is missing**: the URL(s) and the output folder. Without a folder, use `~/Downloads`. The default size is 1920×1080. Use 1080×1920 for Reels, Stories or TikTok.
 2. **Record** each site:
    ```
-   node "<skill dir>/scripts/scrollvideo.js" <url> "<folder>/<name>-scroll.mp4" [width] [height] [seed]
+   node "<skill dir>/scripts/scrollvideo.js" <url> "<folder>/<name>-scroll.mp4" [width] [height] [seed] [--back]
    ```
+   Add `--back` only when asked: it scrolls back up once halfway, as if re-checking something.
    Name each file after its domain, without www and TLD: `https://www.example.com` becomes `example-scroll.mp4`. One site takes 1 to 2 minutes. For a list, run the sites one after another as a background task, not in parallel. Do not wrap the command in `timeout`, because that command does not exist on macOS.
 3. **Check every video.** This step is mandatory. Make a strip of six frames per video and look at it:
    ```
@@ -47,11 +48,12 @@ Opens a web page in the regular Google Chrome (headless, through Playwright), sc
   - Keeps a fixed header at the top (`top ≤ 60px`, less than 35% of the screen height).
   - Removes widgets instead of hiding them, because they keep re-applying their own `!important` styles.
   - If html or body has `overflow: hidden` because a popup locked the page, it sets `visible`. Never use `auto`: the body then becomes the scroll container and the video stays stuck at the top.
-- **Scroll behaviour.** Reading stops sit at h2 and h3 headings, about 25% from the top of the screen. Long stretches are split into flicks of 450 to 850 px with short pauses. Once past the middle of the page, it scrolls back up 220 to 340 px and then continues. The video holds still a little longer at the start and the end.
+- **Scroll behaviour.** Reading stops sit at h2 and h3 headings, about 25% from the top of the screen. Each flick starts softly and glides to a stop over about half a second. Long stretches are split into flicks of 450 to 850 px with very short pauses in between, and reading stops last 0.5 to 1 second. With `--back`, it scrolls back up 220 to 340 px once past the middle of the page and then continues. The video holds still a little longer at the start and the end.
+- **Animations keep playing**, also while the page holds still, because every frame is a fresh capture. The page clock (Date, timers, requestAnimationFrame) advances exactly 1/30 s per frame. CSS animations and videos run on real time, so their playback rate is lowered to match the capture speed. Recording therefore takes about three times the video length.
 - **Seed.** The same seed gives the same video. Another seed gives different pauses and flick distances, which helps when one take does not flow well.
 
 ## Limitations
 
 - Pages that scroll inside their own container instead of the window are not supported. You can tell when the video stays at the top even though the overflow fix above does not apply. Find the container and point `scrollTo` at it.
-- Sliders and videos on the page play faster than real time, because capturing is slower than playback. This is rarely noticeable.
+- CSS animations and videos are slowed down using an average of the capture speed, so their tempo can be slightly off. JS animations are frame-exact.
 - The skill needs a local agent such as Claude Code. It does not work in a regular Claude chat, which has no open internet access, no Chrome and no access to local folders.

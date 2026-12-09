@@ -1,11 +1,12 @@
 // Records an MP4 of a web page being scrolled like a human would: short flicks with momentum,
-// pauses at headings, and one small scroll back up.
-// Usage: node scrollvideo.js <url> <out.mp4> [width=1920] [height=1080] [seed=7]
+// and short pauses at headings. Optionally one small scroll back up halfway (--back).
+// Usage: node scrollvideo.js <url> <out.mp4> [width=1920] [height=1080] [seed=7] [--back]
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 
-const [url, out, W = 1920, H = 1080, SEED = 7] = process.argv.slice(2);
-if (!url || !out) { console.error('Usage: node scrollvideo.js <url> <out.mp4> [width] [height] [seed]'); process.exit(1); }
+const args = process.argv.slice(2), BACK = args.includes('--back');
+const [url, out, W = 1920, H = 1080, SEED = 7] = args.filter(a => !a.startsWith('--'));
+if (!url || !out) { console.error('Usage: node scrollvideo.js <url> <out.mp4> [width] [height] [seed] [--back]'); process.exit(1); }
 const FPS = 30;
 let s = +SEED; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
 const r = (a, b) => a + rnd() * (b - a);
@@ -34,6 +35,8 @@ const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 
     userAgent: `Mozilla/5.0 (${UA_OS}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`,
   });
   await page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => undefined }));
+  // Controllable page clock (Date, timers, requestAnimationFrame). Runs normally until recording starts.
+  await page.clock.install();
 
   await page.goto(url, { waitUntil: 'load', timeout: 60000 });
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
@@ -93,28 +96,28 @@ const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 
   const frames = [];
   let y = 0;
   const hold = sec => { for (let i = 0; i < Math.round(sec * FPS); i++) frames.push(y); };
-  const flick = d => { // fast start, then momentum that eases out (like a trackpad)
-    const T = r(0.55, 0.8) + Math.abs(d) / 2500, n = Math.round(T * FPS), y0 = y;
+  const flick = d => { // quick but soft start, then a long momentum tail that glides to a stop (like a trackpad)
+    const T = r(0.95, 1.25) + Math.abs(d) / 1800, n = Math.round(T * FPS), y0 = y;
     for (let i = 1; i <= n; i++) {
-      const t = i / n, ramp = Math.min(1, t / 0.08);
-      frames.push(Math.round(y0 + d * (1 - Math.pow(1 - t, 3.2)) * (0.85 + 0.15 * ramp)));
+      const t = i / n;
+      frames.push(Math.round(y0 + d * (1 - Math.pow(1 - Math.pow(t, 1.35), 5))));
     }
     y = y0 + d; frames[frames.length - 1] = y;
   };
 
   hold(r(1.6, 2.2)); // look at the hero first
-  let backDone = false;
+  let backDone = !BACK;
   for (const target of stops) {
     while (Math.abs(target - y) > 4) {
       const left = target - y;
       const step = Math.abs(left) < 950 ? left : Math.sign(left) * r(450, 850);
       flick(Math.round(step));
-      if (y !== target) hold(r(0.12, 0.45));
+      if (y !== target) hold(r(0.03, 0.15));
     }
-    hold(target === max ? 2.0 : r(0.9, 2.2)); // read
+    hold(target === max ? 2.0 : r(0.45, 1.1)); // read
     if (!backDone && y > max * 0.45) { // scroll back once to re-check something
-      flick(-Math.round(r(220, 340))); hold(r(0.9, 1.3));
-      flick(Math.min(max, stops.find(v => v > y) ?? max) - y); hold(r(0.6, 1.2));
+      flick(-Math.round(r(220, 340))); hold(r(0.5, 0.8));
+      flick(Math.min(max, stops.find(v => v > y) ?? max) - y); hold(r(0.3, 0.6));
       backDone = true;
     }
   }
@@ -124,13 +127,28 @@ const UA_OS = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 
   const ff = spawn('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-preset', 'slow', '-movflags', '+faststart', out],
     { stdio: ['pipe', 'ignore', 'inherit'] });
-  let last = null, buf;
-  for (const fy of frames) {
-    if (fy !== last) {
-      await page.evaluate(v => scrollTo(0, v), fy); await clean(); await page.waitForTimeout(15);
-      buf = await page.screenshot({ type: 'jpeg', quality: 95 }); last = fy;
-    }
-    ff.stdin.write(buf);
+  // Capture every frame, also while the page holds still, so animations keep playing.
+  // JS animations: the page clock advances exactly one frame (1/30 s) per capture.
+  // CSS animations and videos run on real time, so slow them down to match the capture speed.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Animation.enable').catch(() => {});
+  const setRate = rate => Promise.all([
+    cdp.send('Animation.setPlaybackRate', { playbackRate: rate }).catch(() => {}),
+    page.evaluate(v => document.querySelectorAll('video').forEach(m => { try { m.playbackRate = v; } catch {} }),
+      Math.max(0.0625, rate)).catch(() => {}),
+  ]);
+  for (const ahead of [1000, 5000, 30000, 120000])
+    if (await page.clock.pauseAt(Date.now() + ahead).then(() => true, () => false)) break;
+  const STEP = 1000 / FPS;
+  let avg = 120; // ms per captured frame, measured as we go
+  await setRate(STEP / avg);
+  for (let i = 0; i < frames.length; i++) {
+    const t0 = Date.now();
+    await page.evaluate(v => scrollTo(0, v), frames[i]); await clean();
+    await page.clock.runFor(STEP);
+    ff.stdin.write(await page.screenshot({ type: 'jpeg', quality: 95 }));
+    avg = avg * 0.9 + (Date.now() - t0) * 0.1;
+    if (i % 15 === 14) await setRate(STEP / avg);
   }
   ff.stdin.end();
   await new Promise(res => ff.on('close', res));
